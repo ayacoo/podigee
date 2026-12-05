@@ -231,12 +231,13 @@ Options:
         Specifies the TYPO3 CORE Version to be used
             - 13.4: use TYPO3 v13 (default)
 
-    -p <8.2|8.3|8.4|8.5>
+    -p <8.2|8.3|8.4|8.5|8.6>
         Specifies the PHP minor version to be used
             - 8.2: use PHP 8.2
             - 8.3: use PHP 8.3 (default)
             - 8.4: use PHP 8.4
             - 8.5: use PHP 8.5
+            - 8.6: use PHP 8.6
 
     -e "<phpunit options>"
         Only with -s docsGenerate|functional|unit
@@ -359,7 +360,7 @@ while getopts "a:b:s:d:i:p:e:t:xy:nhu" OPT; do
             ;;
         p)
             PHP_VERSION=${OPTARG}
-            if ! [[ ${PHP_VERSION} =~ ^(8.2|8.3|8.4|8.5)$ ]]; then
+            if ! [[ ${PHP_VERSION} =~ ^(8.2|8.3|8.4|8.5|8.6)$ ]]; then
                 INVALID_OPTIONS+=("-p ${OPTARG}")
             fi
             ;;
@@ -562,7 +563,13 @@ case ${TEST_SUITE} in
                 SUITE_EXIT_CODE=$?
                 ;;
             postgres)
-                ${CONTAINER_BIN} run --rm ${CI_PARAMS} --name postgres-func-${SUFFIX} --network ${NETWORK} -d -e POSTGRES_PASSWORD=funcp -e POSTGRES_USER=funcu --tmpfs /var/lib/postgresql/data:rw,noexec,nosuid ${IMAGE_POSTGRES} >/dev/null
+                # Since postgres 18 the docker image stores its data in /var/lib/postgresql/<version>/docker
+                # and /var/lib/postgresql/data must not be a mount point anymore.
+                POSTGRES_TMPFS="/var/lib/postgresql/data"
+                if [[ ${DBMS_VERSION} -ge 18 ]]; then
+                    POSTGRES_TMPFS="/var/lib/postgresql"
+                fi
+                ${CONTAINER_BIN} run --rm ${CI_PARAMS} --name postgres-func-${SUFFIX} --network ${NETWORK} -d -e POSTGRES_PASSWORD=funcp -e POSTGRES_USER=funcu --tmpfs ${POSTGRES_TMPFS}:rw,noexec,nosuid ${IMAGE_POSTGRES} >/dev/null
                 waitFor postgres-func-${SUFFIX} 5432
                 CONTAINERPARAMS="-e typo3DatabaseDriver=pdo_pgsql -e typo3DatabaseName=bamboo -e typo3DatabaseUsername=funcu -e typo3DatabaseHost=postgres-func-${SUFFIX} -e typo3DatabasePassword=funcp"
                 ${CONTAINER_BIN} run ${CONTAINER_COMMON_PARAMS} --name functional-${SUFFIX} ${XDEBUG_MODE} -e XDEBUG_CONFIG="${XDEBUG_CONFIG}" ${CONTAINERPARAMS} ${IMAGE_PHP} "${COMMAND[@]}"

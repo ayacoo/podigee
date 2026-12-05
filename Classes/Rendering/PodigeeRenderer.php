@@ -156,7 +156,7 @@ class PodigeeRenderer implements FileRendererInterface
         );
         $extSettings = $extbaseFrameworkConfiguration['plugin.']['tx_podigee.']['settings.'] ?? null;
         if (is_array($extSettings)) {
-            $privacy = (bool)$extSettings['privacy'] ?? false;
+            $privacy = (bool)($extSettings['privacy'] ?? false);
         }
         return $privacy;
     }
