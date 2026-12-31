@@ -130,14 +130,33 @@ class PodigeeHelper extends AbstractOEmbedHelper
         $videoId = $this->getOnlineMediaId($file);
         $temporaryFileName = $this->getTempFolderPath() . $file->getExtension() . '_' . md5($videoId) . '.jpg';
 
-        if (!empty($previewImageUrl)) {
+        if ($this->isPodigeeImageUrl((string)$previewImageUrl)) {
             $previewImage = GeneralUtility::getUrl($previewImageUrl);
-            file_put_contents($temporaryFileName, $previewImage);
-            GeneralUtility::fixPermissions($temporaryFileName);
-            return $temporaryFileName;
+            // The file is publicly accessible, so never store anything but images
+            if (is_string($previewImage) && $this->isImage($previewImage)) {
+                file_put_contents($temporaryFileName, $previewImage);
+                GeneralUtility::fixPermissions($temporaryFileName);
+                return $temporaryFileName;
+            }
         }
 
         return '';
+    }
+
+    /**
+     * The thumbnail url is stored in the metadata of the file and can be manipulated by editors, "readOnly" in TCA
+     * is not evaluated by the DataHandler. GeneralUtility::getUrl() also reads local files and internal urls.
+     */
+    protected function isPodigeeImageUrl(string $url): bool
+    {
+        return preg_match('~^https://(?:[a-z0-9-]+\.)*podigee-cdn\.net/~', $url) === 1;
+    }
+
+    protected function isImage(string $content): bool
+    {
+        $mimeType = (string)(new \finfo(FILEINFO_MIME_TYPE))->buffer($content);
+
+        return str_starts_with($mimeType, 'image/');
     }
 
     protected function getVideoId(string $url): ?string
