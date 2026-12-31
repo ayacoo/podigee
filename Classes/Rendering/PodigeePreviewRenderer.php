@@ -35,7 +35,8 @@ class PodigeePreviewRenderer extends StandardContentPreviewRenderer
                 }
                 $fileObject = $fileReferenceObject->getOriginalFile();
                 if (!$fileObject->isMissing()) {
-                    $content .= '<a href="' . $fileObject->getPublicUrl() . '" target="_blank">';
+                    $publicUrl = htmlspecialchars((string)$fileObject->getPublicUrl());
+                    $content .= '<a href="' . $publicUrl . '" target="_blank">';
                     $content .= htmlspecialchars($fileObject->getProperty('title'));
 
                     // use latest processed file (64px)
