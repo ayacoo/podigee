@@ -70,6 +70,17 @@ class PodigeeHelper extends AbstractOEmbedHelper
         return $this->transformMediaIdToFile($videoId, $targetFolder, $this->extension);
     }
 
+    /**
+     * The media id is the plain content of the file. The file does not have to be created
+     * by transformUrlToFile(), so the content must be validated here as well.
+     *
+     * @return string valid podigee url or an empty string
+     */
+    public function getOnlineMediaId(File $file)
+    {
+        return $this->getVideoId(parent::getOnlineMediaId($file)) ?? '';
+    }
+
     public function getPublicUrl(File $file, $relativeToCurrentScript = false)
     {
         return $this->getOnlineMediaId($file);
@@ -141,7 +152,8 @@ class PodigeeHelper extends AbstractOEmbedHelper
         // - scheme http or https
         // - a subdomain before podigee.io (e.g. omr.podigee.io)
         // - a non-empty path after the host
-        $pattern = '~^https?://([a-z0-9-]+)\.podigee\.io/[^\s?#]+(?:[?#].*)?$~i';
+        // - no whitespace, quotes or angle brackets, neither in the path nor in query/fragment
+        $pattern = '~^https?://([a-z0-9-]+)\.podigee\.io/[^\s?#"\'<>]+(?:[?#][^\s"\'<>]*)?$~i';
         if (preg_match($pattern, $url) === 1) {
             return $url;
         }

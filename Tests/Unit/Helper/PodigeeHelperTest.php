@@ -134,6 +134,42 @@ final class PodigeeHelperTest extends UnitTestCase
             ['https://podigee.io/', null],
             ['https://www.podigee.io/', null],
             ['https://google.com', null],
+            [
+                'https://subdomain.podigee.io/12-podcast-title?a=1&b=2#t=10',
+                'https://subdomain.podigee.io/12-podcast-title?a=1&b=2#t=10',
+            ],
+            'markup in path' => ['https://evil.podigee.io/c"></script><svg/onload=alert(document.domain)>', null],
+            'markup in query' => ['https://evil.podigee.io/c?"></script><svg onload=alert(1)>', null],
+            'markup in fragment' => ['https://evil.podigee.io/c#"></iframe><svg onload=alert(1)>', null],
+            'quote in path' => ['https://evil.podigee.io/c"onload="alert(1)', null],
+            'javascript scheme' => ['javascript:alert(1)//.podigee.io/c', null],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('getOnlineMediaIdDataProvider')]
+    public function getOnlineMediaIdOnlyReturnsValidPodigeeUrls(string $fileContent, string $expected): void
+    {
+        $fileMock = $this->createMock(File::class);
+        $fileMock->method('getUid')->willReturn(1);
+        $fileMock->method('getSize')->willReturn(strlen($fileContent));
+        $fileMock->method('getContents')->willReturn($fileContent);
+
+        self::assertSame($expected, $this->subject->getOnlineMediaId($fileMock));
+        self::assertSame($expected, $this->subject->getPublicUrl($fileMock));
+    }
+
+    public static function getOnlineMediaIdDataProvider(): array
+    {
+        return [
+            'valid url' => [
+                "https://subdomain.podigee.io/podcast-title\n",
+                'https://subdomain.podigee.io/podcast-title',
+            ],
+            'markup' => ['https://evil.podigee.io/c"></script><svg/onload=alert(1)>', ''],
+            'javascript scheme' => ['javascript:alert(1)//', ''],
+            'foreign host' => ['https://example.com/podcast-title', ''],
+            'empty file' => ['', ''],
         ];
     }
 
