@@ -62,12 +62,15 @@ class PodigeeRenderer implements FileRendererInterface
     public function render(FileInterface $file, $width, $height, array $options = [])
     {
         $videoId = $this->getVideoIdFromFile($file);
+        if ($videoId === '') {
+            return '';
+        }
 
         $extConf = GeneralUtility::makeInstance(ExtensionConfiguration::class)->get('podigee');
         if ($extConf['display'] === 'iframe') {
             $output = $this->renderIframe($videoId);
             if ($this->getPrivacySetting()) {
-                $output = str_replace('src', 'data-name="script-podigee" data-src', $output);
+                $output = $this->replaceIframeSource($output);
             }
         } else {
             $output = $this->renderJavaScript($videoId);
@@ -126,10 +129,23 @@ class PodigeeRenderer implements FileRendererInterface
      */
     protected function renderIframe(string $videoId): string
     {
-        $iframe = '<iframe src="' . $videoId . '/embed?context=website" style="border: 0" border="0" height="100"';
-        $iframe .= ' width="100%"></iframe>';
+        $iframe = '<iframe src="' . htmlspecialchars($videoId) . '/embed?context=website"';
+        $iframe .= ' style="border: 0" border="0" height="100" width="100%"></iframe>';
 
         return $iframe;
+    }
+
+    /**
+     * Only replaces the attribute itself, regardless of its position. Attribute values are skipped,
+     * because "src" may also be part of the url.
+     */
+    protected function replaceIframeSource(string $html): string
+    {
+        return (string)preg_replace(
+            '~(<iframe\b(?:[^>"\']|"[^"]*"|\'[^\']*\')*?\s)src(?=\s*=)~i',
+            '$1data-name="script-podigee" data-src',
+            $html
+        );
     }
 
     /**
@@ -140,7 +156,7 @@ class PodigeeRenderer implements FileRendererInterface
     {
         $javascript = '<script class="podigee-podcast-player" src="';
         $javascript .= 'https://player.podigee-cdn.net/podcast-player/javascripts/podigee-podcast-player.js"';
-        $javascript .= ' data-configuration="' . $videoId . '/embed?context=external"></script>';
+        $javascript .= ' data-configuration="' . htmlspecialchars($videoId) . '/embed?context=external"></script>';
 
         return $javascript;
     }
