@@ -287,6 +287,130 @@ final class PodigeeRendererTest extends UnitTestCase
         self::assertStringContainsString('https://player.podigee-cdn.net/podcast-player/', $result);
     }
 
+    /**
+     * The media id is read from the file content, so the output has to be safe for any value
+     */
+    #[Test]
+    #[DataProvider('renderDoesNotAllowMarkupInjectionDataProvider')]
+    public function renderDoesNotAllowMarkupInjection(string $display, bool $privacy, string $videoId): void
+    {
+        $result = $this->renderWithVideoId($display, $privacy, $videoId);
+
+        $document = new \DOMDocument();
+        $document->loadHTML('<body>' . $result . '</body>', LIBXML_NOERROR);
+        $elements = $document->getElementsByTagName('body')->item(0)?->getElementsByTagName('*');
+
+        self::assertNotNull($elements);
+        self::assertCount(1, $elements);
+        $element = $elements->item(0);
+        self::assertInstanceOf(\DOMElement::class, $element);
+
+        if ($display === 'iframe') {
+            $expectedAttributes = $privacy
+                ? ['data-name', 'data-src', 'style', 'border', 'height', 'width']
+                : ['src', 'style', 'border', 'height', 'width'];
+            $urlAttribute = $privacy ? 'data-src' : 'src';
+            $suffix = '/embed?context=website';
+        } else {
+            $expectedAttributes = ['class', 'src', 'data-configuration'];
+            $urlAttribute = 'data-configuration';
+            $suffix = '/embed?context=external';
+        }
+        self::assertSame($expectedAttributes, array_keys(iterator_to_array($element->attributes)));
+        self::assertSame($videoId . $suffix, $element->getAttribute($urlAttribute));
+    }
+
+    public static function renderDoesNotAllowMarkupInjectionDataProvider(): \Generator
+    {
+        $videoIds = [
+            'closing script' => 'https://evil.podigee.io/c"></script><svg/onload=alert(1)>',
+            'closing iframe' => 'https://evil.podigee.io/c"></iframe><svg/onload=alert(1)>',
+            'additional attribute' => 'https://evil.podigee.io/c" onload="alert(1)',
+            // Valid url without any special characters, see replacement of "src" in privacy mode
+            'src in url' => 'https://evil.podigee.io/src/onload=alert(1)/',
+        ];
+        foreach (['iframe', 'javascript'] as $display) {
+            foreach ([false, true] as $privacy) {
+                foreach ($videoIds as $name => $videoId) {
+                    yield $display . ($privacy ? ' with privacy: ' : ': ') . $name => [$display, $privacy, $videoId];
+                }
+            }
+        }
+    }
+
+    #[Test]
+    #[DataProvider('replaceIframeSourceDataProvider')]
+    public function replaceIframeSourceOnlyReplacesAttribute(string $html, string $expected): void
+    {
+        $result = $this->buildReflectionForProtectedFunction('replaceIframeSource', [$html], $this->subject);
+
+        self::assertSame($expected, $result);
+    }
+
+    public static function replaceIframeSourceDataProvider(): array
+    {
+        return [
+            'first attribute' => [
+                '<iframe src="https://a.podigee.io/src"></iframe>',
+                '<iframe data-name="script-podigee" data-src="https://a.podigee.io/src"></iframe>',
+            ],
+            'other attributes first' => [
+                '<iframe title=\'a>b src="c"\' src="https://a.podigee.io/1"></iframe>',
+                '<iframe title=\'a>b src="c"\' data-name="script-podigee" data-src="https://a.podigee.io/1"></iframe>',
+            ],
+            'line breaks and upper case' => [
+                "<IFRAME\n  loading=lazy\n  SRC = 'https://a.podigee.io/1'></IFRAME>",
+                "<IFRAME\n  loading=lazy\n  data-name=\"script-podigee\" data-src = 'https://a.podigee.io/1'></IFRAME>",
+            ],
+            'already replaced' => [
+                '<iframe data-src="https://a.podigee.io/1"></iframe>',
+                '<iframe data-src="https://a.podigee.io/1"></iframe>',
+            ],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('displayDataProvider')]
+    public function renderWithoutValidMediaIdReturnsEmptyString(string $display): void
+    {
+        self::assertSame('', $this->renderWithVideoId($display, false, ''));
+    }
+
+    public static function displayDataProvider(): array
+    {
+        return [
+            'iframe' => ['iframe'],
+            'javascript' => ['javascript'],
+        ];
+    }
+
+    private function renderWithVideoId(string $display, bool $privacy, string $videoId): string
+    {
+        $extensionConfigurationMock = $this->createMock(ExtensionConfiguration::class);
+        $extensionConfigurationMock->method('get')->with('podigee')->willReturn(['display' => $display]);
+        GeneralUtility::addInstance(ExtensionConfiguration::class, $extensionConfigurationMock);
+
+        $eventDispatcherMock = $this->createMock(EventDispatcherInterface::class);
+        $eventDispatcherMock->method('dispatch')->willReturnArgument(0);
+
+        $configurationManagerMock = $this->createMock(ConfigurationManager::class);
+        $configurationManagerMock->method('getConfiguration')->willReturn(
+            ['plugin.' => ['tx_podigee.' => ['settings.' => ['privacy' => $privacy]]]]
+        );
+
+        $subject = $this->getMockBuilder(PodigeeRenderer::class)
+            ->setConstructorArgs([$eventDispatcherMock, $configurationManagerMock])
+            ->onlyMethods(['getVideoIdFromFile'])
+            ->getMock();
+        $subject->method('getVideoIdFromFile')->willReturn($videoId);
+
+        $result = $subject->render($this->createMock(File::class), 100, 100);
+        // The configuration instance is not consumed if there is nothing to render
+        GeneralUtility::purgeInstances();
+
+        return $result;
+    }
+
     protected function buildReflectionForProtectedFunction(
         string $methodName,
         array $params,
